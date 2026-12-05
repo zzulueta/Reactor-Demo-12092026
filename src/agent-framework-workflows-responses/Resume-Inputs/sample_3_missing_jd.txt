@@ -1,0 +1,7 @@
+RESUME:
+Alex Morgan - Software Engineer
+Experience:
+- Backend Engineer, Contoso Retail (4 years): built REST APIs in Python (FastAPI) and C#; deployed containerized services to AWS ECS; set up CI/CD with GitHub Actions.
+Skills: Python, C#, FastAPI, Docker, PostgreSQL, GitHub Actions, AWS
+Certifications: AWS Certified Developer - Associate
+Education: B.Sc. Computer Science

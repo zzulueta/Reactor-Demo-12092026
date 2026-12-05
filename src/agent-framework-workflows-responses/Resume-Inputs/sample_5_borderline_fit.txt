@@ -1,0 +1,49 @@
+RESUME:
+Jamie Tan - Full-Stack Developer
+Location: Kuala Lumpur | jamie.tan@example.com
+
+Summary:
+Full-stack developer with 3.5 years of experience, mostly in Node.js and React, moving toward backend and cloud work. Has deployed small services to Azure and maintains the team's build pipelines.
+
+Experience:
+- Full-Stack Developer, Northwind Traders (2 years, current)
+  - Built REST APIs in Node.js (Express) and React front ends for an internal ordering system.
+  - Wrote one C# (ASP.NET Core) microservice for invoice generation; maintains it with a senior engineer.
+  - Deployed the web app and APIs to Azure App Service; wrote one Azure Function (timer-triggered cleanup job).
+  - Set up build and release pipelines in Azure DevOps for 3 services.
+  - Added Application Insights to the ordering API to track errors and slow requests.
+  - Joined weekly requirement meetings with the operations team and demoed new features.
+- Junior Web Developer, Tailspin Media (1.5 years)
+  - Built marketing websites and small Node.js APIs backed by MongoDB.
+  - Learned Docker to run services locally; wrote Dockerfiles for 2 APIs.
+  - Wrote SQL queries and stored procedures against an existing SQL Server reporting database.
+
+Skills:
+- Languages: JavaScript/TypeScript, C# (basic), SQL
+- Frameworks: Node.js (Express), React, ASP.NET Core (basic)
+- Cloud: Azure App Service, Azure Functions (basic), Application Insights
+- Data: MongoDB, SQL Server
+- DevOps: Azure DevOps Pipelines, Docker (local development)
+- Ways of working: Agile/Scrum
+
+Certifications:
+- Microsoft Certified: Azure Fundamentals (AZ-900)
+
+Education:
+- Diploma in Information Technology, Politeknik Ungku Omar
+
+JOB DESCRIPTION:
+Cloud Software Engineer (Azure)
+We are looking for an engineer to build and run cloud-native services on Microsoft Azure.
+Required:
+- 4+ years of backend development in Python or C#
+- Experience building and containerizing REST APIs (Docker)
+- Hands-on Azure experience: Azure App Service or Azure Container Apps, Azure Functions
+- CI/CD pipelines (GitHub Actions or Azure DevOps)
+- Relational databases (Azure SQL or PostgreSQL)
+Preferred:
+- Infrastructure as Code (Bicep or Terraform)
+- Monitoring with Azure Monitor / Application Insights
+- Stakeholder management
+Certifications: Microsoft Certified: Azure Developer Associate (AZ-204) preferred
+Education: Bachelor's degree in Computer Science or equivalent experience

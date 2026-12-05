@@ -1,0 +1,19 @@
+# Secrets and local environment settings
+.env
+.env.*
+!.env.example
+.azure/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local Foundry deployment metadata (project ID, container registry)
+.foundry/.deployment.json
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

@@ -1,0 +1,58 @@
+RESUME:
+Priya Raman - Senior Cloud Software Engineer (Azure)
+Location: Singapore | priya.raman@example.com
+
+Summary:
+Senior backend engineer with 7 years of experience building and running cloud-native services on Microsoft Azure. Designs containerized Python and C# REST APIs, automates delivery with GitHub Actions and Azure DevOps, and provisions infrastructure with Bicep and Terraform. Works closely with product owners and business stakeholders to plan and deliver releases.
+
+Experience:
+- Senior Cloud Software Engineer, Contoso Financial Services (4 years, current)
+  - Built and containerized 15+ REST APIs in Python (FastAPI) and C# (ASP.NET Core) with Docker, deployed to Azure Container Apps and Azure App Service.
+  - Built event-driven processing with Azure Functions and Azure Service Bus handling 2M+ messages/day.
+  - Designed CI/CD pipelines in GitHub Actions and Azure DevOps with automated tests, security scans, and blue/green deployments.
+  - Provisioned all environments with Bicep and Terraform (Infrastructure as Code); cut environment setup from 3 days to 1 hour.
+  - Implemented monitoring with Azure Monitor and Application Insights (dashboards, alerts, distributed tracing); reduced mean time to resolution by 40%.
+  - Owned Azure SQL Database and PostgreSQL (Azure Database for PostgreSQL) schema design, indexing, and query tuning.
+  - Ran quarterly planning with stakeholders across product, security, and operations; presented technical trade-offs to leadership.
+- Software Engineer, Fabrikam Payments (3 years)
+  - Developed C# and Python backend services and REST APIs on Azure App Service.
+  - Migrated on-premises SQL Server workloads to Azure SQL Database.
+  - Introduced Docker-based local development and GitHub Actions build pipelines.
+  - Mentored 3 junior engineers.
+
+Skills:
+- Languages: Python, C#, SQL
+- APIs & Frameworks: REST API design, FastAPI, ASP.NET Core
+- Azure: Azure Container Apps, Azure App Service, Azure Functions, Azure Service Bus, Azure SQL Database, Azure Database for PostgreSQL, Azure Key Vault, Azure Monitor, Application Insights
+- Containers: Docker
+- CI/CD: GitHub Actions, Azure DevOps Pipelines
+- Infrastructure as Code: Bicep, Terraform
+- Ways of working: Agile/Scrum, stakeholder management, technical mentoring
+
+Certifications:
+- Microsoft Certified: Azure Developer Associate (AZ-204)
+- Microsoft Certified: Azure Fundamentals (AZ-900)
+
+Education:
+- B.Sc. Computer Science, National University of Singapore
+
+JOB DESCRIPTION:
+Cloud Software Engineer (Azure)
+We are looking for an engineer to build and run cloud-native services on Microsoft Azure.
+
+Required:
+- 4+ years of backend development in Python or C#
+- Experience building and containerizing REST APIs (Docker)
+- Hands-on Azure experience: Azure App Service or Azure Container Apps, Azure Functions
+- CI/CD pipelines (GitHub Actions or Azure DevOps)
+- Relational databases (Azure SQL or PostgreSQL)
+
+Preferred:
+- Infrastructure as Code (Bicep or Terraform)
+- Monitoring with Azure Monitor / Application Insights
+- Stakeholder management
+- Experience with Azure Kubernetes Service (AKS)
+
+Certifications: Microsoft Certified: Azure Developer Associate (AZ-204) preferred
+Education: Bachelor's degree in Computer Science or equivalent experience
+Domain: Financial services or payments experience is a plus

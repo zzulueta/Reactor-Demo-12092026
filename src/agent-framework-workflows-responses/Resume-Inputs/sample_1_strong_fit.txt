@@ -1,0 +1,24 @@
+RESUME:
+Alex Morgan - Software Engineer
+Experience:
+- Backend Engineer, Contoso Retail (4 years): built REST APIs in Python (FastAPI) and C#; deployed containerized services to AWS ECS; set up CI/CD with GitHub Actions; owned PostgreSQL schema design and query tuning.
+- Junior Developer, Fabrikam Logistics (2 years): maintained .NET web apps; wrote unit tests; worked with customers to gather requirements and negotiate delivery scope.
+Skills: Python, C#, FastAPI, ASP.NET, Docker, PostgreSQL, GitHub Actions, AWS (ECS, S3, Lambda), REST API design, Agile/Scrum
+Certifications: AWS Certified Developer - Associate
+Education: B.Sc. Computer Science
+
+JOB DESCRIPTION:
+Cloud Software Engineer (Azure)
+We are looking for an engineer to build and run cloud-native services on Microsoft Azure.
+Required:
+- 4+ years of backend development in Python or C#
+- Experience building and containerizing REST APIs (Docker)
+- Hands-on Azure experience: Azure App Service or Azure Container Apps, Azure Functions
+- CI/CD pipelines (GitHub Actions or Azure DevOps)
+- Relational databases (Azure SQL or PostgreSQL)
+Preferred:
+- Infrastructure as Code (Bicep or Terraform)
+- Monitoring with Azure Monitor / Application Insights
+- Stakeholder management
+Certifications: Microsoft Certified: Azure Developer Associate (AZ-204) preferred
+Education: Bachelor's degree in Computer Science or equivalent experience

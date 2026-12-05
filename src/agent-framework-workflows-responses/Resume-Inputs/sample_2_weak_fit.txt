@@ -1,0 +1,24 @@
+RESUME:
+Jordan Lee - Pastry Chef
+Experience:
+- Head Pastry Chef, Northwind Bistro (6 years): designed seasonal dessert menus; managed a team of 5; controlled ingredient costs and supplier orders; trained new staff on food safety.
+- Pastry Cook, Tailspin Hotel (3 years): produced 300+ desserts daily for banquets; maintained HACCP records.
+Skills: French pastry, chocolate tempering, menu costing, inventory management, team leadership, food safety (HACCP)
+Certifications: ServSafe Food Protection Manager
+Education: Diploma in Culinary Arts
+
+JOB DESCRIPTION:
+Cloud Software Engineer (Azure)
+We are looking for an engineer to build and run cloud-native services on Microsoft Azure.
+Required:
+- 4+ years of backend development in Python or C#
+- Experience building and containerizing REST APIs (Docker)
+- Hands-on Azure experience: Azure App Service or Azure Container Apps, Azure Functions
+- CI/CD pipelines (GitHub Actions or Azure DevOps)
+- Relational databases (Azure SQL or PostgreSQL)
+Preferred:
+- Infrastructure as Code (Bicep or Terraform)
+- Monitoring with Azure Monitor / Application Insights
+- Stakeholder management
+Certifications: Microsoft Certified: Azure Developer Associate (AZ-204) preferred
+Education: Bachelor's degree in Computer Science or equivalent experience
