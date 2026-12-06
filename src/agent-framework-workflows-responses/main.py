@@ -6,7 +6,7 @@ Workflow graph:
       -> InputValidator                     [function executor: checks for RESUME + JOB DESCRIPTION]
            missing -> asks the user to resubmit and ends the run (no model calls)
            ok      -> FitScoreReviewPanel   [group chat, run as a sub-workflow]
-                        Orchestrator picks: Matcher <-> Skeptic <-> Advocate -> HiringManager
+                        Orchestrator picks: Matcher -> Skeptic -> Matcher -> Advocate -> Matcher ... -> HiringManager
       -> ClosePanel                         [function executor: shows the Orchestrator's closing message]
 
 Every node's output is shown to the user as:
@@ -51,9 +51,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(level
 
 load_dotenv(override=True)
 
-# Normal run is 7 turns (Matcher, Skeptic, Advocate, Matcher, Skeptic, Advocate, HiringManager);
+# The Matcher speaks after every Skeptic/Advocate turn, so a full run is up to 10 turns
+# (Matcher, Skeptic, Matcher, Advocate, Matcher, Skeptic, Matcher, Advocate, Matcher, HiringManager);
 # the extra rounds leave room for a retry so HiringManager isn't cut off.
-MAX_PANEL_ROUNDS = 10
+MAX_PANEL_ROUNDS = 12
 
 # Node names. Agent executors default to the agent's name, and the Orchestrator refers to
 # participants by these exact names, so keep them in one place.
@@ -65,6 +66,7 @@ SKEPTIC_ID = "Skeptic"
 ADVOCATE_ID = "Advocate"
 HIRING_MANAGER_ID = "HiringManager"
 ORCHESTRATOR_ID = "Orchestrator"
+REVIEWER_IDS = (SKEPTIC_ID, ADVOCATE_ID)
 
 RESUBMIT_FORMAT_HINT = (
     "Please resubmit one message in this format:\n\n"
@@ -97,9 +99,10 @@ On your FIRST turn, produce a concise fit report with:
 - Partial matches only when relevant, clearly separate from missing skills.
 - One short experience/certification note only if it affects the score.
 
-On later turns, address only the Skeptic's and Advocate's specific feedback.
-Revise the score/report only when their evidence warrants it, and briefly list
-what changed. Do not repeat unchanged sections.
+On later turns, you speak right after the Skeptic or the Advocate. Address that
+reviewer's latest feedback point by point: accept or reject each suggested score
+change with a brief evidence-based reason. Then state the current fit score and
+briefly list what changed (or say "No change"). Do not repeat unchanged sections.
 
 Keep the entire response under 200 words. Use compact bullets, avoid lengthy
 explanations, and cite resume/JD evidence briefly. Never invent skills or
@@ -123,7 +126,8 @@ Be concise: bullet points only. If you have no further objections, say "No objec
 
 ADVOCATE_INSTRUCTIONS = f"""\
 You are the Candidate Advocate on a Fit Score Review Panel.
-Review the Matcher's latest fit report.
+Review the Matcher's latest fit report and make the strongest evidence-based
+case for the candidate. You are not a second Skeptic.
 
 {NO_NAME_HEADER_RULE}
 
@@ -131,7 +135,12 @@ Review the Matcher's latest fit report.
   (e.g. AWS -> Azure, Kubernetes -> container orchestration, team lead -> stakeholder management).
 - Point to specific resume evidence for every argument.
 - Do not exaggerate; argue only what the resume supports.
-- Suggest concrete score adjustments.
+- Suggest only concrete score INCREASES relative to the Matcher's latest breakdown
+  (e.g. "Required Skills 28 -> 31 because ..."). Never recommend lowering a category
+  score or the total score; leave gap penalties and downward adjustments to the Skeptic.
+- Defend justified credit against the Skeptic's objections when resume/JD evidence supports it.
+- Do not double-count skills or exceed a category's maximum. An increase is not mandatory:
+  if no additional credit is supported, keep the score unchanged.
 
 Be concise: bullet points only. If you have no further points, say "No further points."
 """
@@ -162,15 +171,14 @@ Participants:
 
 Guidelines:
 - Always start with Matcher.
-- Require both Skeptic and Advocate to provide at least one substantive response
-  reviewing the report before the conversation can terminate.
-- Do not count an empty response as a contribution; if either response is empty,
+- After every Skeptic or Advocate turn, select Matcher so it can respond to that feedback.
+- After a Matcher turn, alternate reviewers: if Skeptic spoke last, select Advocate, and
+  vice versa. Both Skeptic and Advocate must speak at least once before HiringManager.
+- Do not count an empty response as a contribution; if a response is empty,
   select that participant again.
-- Otherwise, avoid selecting the same participant twice in a row.
-- Send the conversation back to Matcher to revise when either suggested score changes.
-- After the Matcher revises, give Skeptic and Advocate one more turn each to confirm or
-  challenge the revision, then call HiringManager. Do not start another revision cycle;
-  HiringManager weighs any remaining objections.
+- Once each reviewer has had about two turns, or they have no new objections or points,
+  select HiringManager after the Matcher's latest revision.
+- If a "Panel rule" message lists the valid next speakers, choose one of them.
 - Terminate only after HiringManager has stated "FINAL FIT SCORE".
 - Your "reason" is shown to the user before each turn: keep it to one short sentence
   explaining why that participant should speak next.
@@ -208,6 +216,51 @@ class OrchestratorDecisionLog:
         self.round = 0
         self._pending_note: str | None = None
         self.closing_reason: str | None = None
+        # Panelist turns, used to enforce the speaking order.
+        self.turns = 0
+        self.last_speaker: str | None = None
+        self.last_response_empty = False
+        self.last_reviewer: str | None = None
+        self.spoken: set[str] = set()
+
+    def record_turn(self, speaker: str, text: str) -> None:
+        """Remember who just spoke so the next routing rule can be computed."""
+        self.turns += 1
+        self.last_speaker = speaker
+        self.last_response_empty = not text.strip()
+        if not self.last_response_empty:
+            self.spoken.add(speaker)
+            if speaker in REVIEWER_IDS:
+                self.last_reviewer = speaker
+
+    def routing_rule(self) -> tuple[tuple[str, ...], str] | None:
+        """Return (allowed next speakers, reason); the first speaker is the default.
+
+        An empty tuple means the panel must terminate. None means the Orchestrator decides freely.
+        """
+        last = self.last_speaker
+        if last is None:
+            return (MATCHER_ID,), "The Matcher opens the panel with the first fit report."
+        if self.last_response_empty:
+            return (last,), f"{last}'s last response was empty, so {last} must respond again."
+        if last in REVIEWER_IDS:
+            return (MATCHER_ID,), f"The Matcher must respond to the {last}'s feedback."
+        if last == MATCHER_ID:
+            missing = tuple(r for r in REVIEWER_IDS if r not in self.spoken)
+            if missing:
+                return missing, f"The {missing[0]} has not reviewed the report yet."
+            # Keep enough rounds for a reviewer turn, the Matcher's reply, and the HiringManager.
+            if self.turns + 4 > MAX_PANEL_ROUNDS:
+                return (HIRING_MANAGER_ID,), "The review rounds are used up; the HiringManager gives the final score."
+            other = ADVOCATE_ID if self.last_reviewer == SKEPTIC_ID else SKEPTIC_ID
+            return (other, HIRING_MANAGER_ID), (
+                f"Reviewers alternate after each Matcher revision, so the {other} reviews next "
+                "(or the HiringManager if the panel has converged)."
+            )
+        if last == HIRING_MANAGER_ID:
+            # An empty allowed tuple means the panel must terminate now.
+            return (), "The HiringManager has declared the final fit score, so the panel is complete."
+        return None
 
     def record(self, decision: AgentOrchestrationOutput) -> None:
         """Store one decision: either the next speaker or the reason for ending the panel."""
@@ -243,20 +296,60 @@ def _parse_decision(response: AgentResponse) -> AgentOrchestrationOutput | None:
 
 
 class DecisionRecordingAgent(Agent):
-    """Orchestrator agent that records each decision it makes; behavior is otherwise unchanged."""
+    """Orchestrator agent that follows the panel's speaking order and records each decision.
+
+    Before each call, the required next speaker(s) are added to the prompt so the model picks
+    correctly; if it still picks someone else, the decision is corrected before group chat uses it.
+    """
 
     def __init__(self, *, decisions: OrchestratorDecisionLog, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._decisions = decisions
 
     def run(self, messages: Any = None, *, stream: bool = False, **kwargs: Any) -> Any:
+        rule = self._decisions.routing_rule()
+        if rule is not None and isinstance(messages, list):
+            allowed, why = rule
+            last = self._decisions.last_speaker or "nobody yet"
+            action = (
+                f"Valid next_speaker values: {', '.join(allowed)}. Do not terminate yet."
+                if allowed
+                else "Terminate now and set final_message."
+            )
+            messages = [
+                *messages,
+                Message("user", contents=[f"Panel rule: the last speaker was {last}. {why} {action}"]),
+            ]
         result = super().run(messages, stream=stream, **kwargs)
         # Group chat always calls the Orchestrator in non-streaming mode.
-        return result if stream else self._record(result)
+        return result if stream else self._record(result, rule)
 
-    async def _record(self, pending: Any) -> AgentResponse:
+    async def _record(
+        self, pending: Any, rule: tuple[tuple[str, ...], str] | None
+    ) -> AgentResponse:
         response = await pending
         decision = _parse_decision(response)
+        if rule is not None:
+            allowed, why = rule
+            if not allowed:
+                corrected = None if decision is not None and decision.terminate else AgentOrchestrationOutput(
+                    terminate=True, reason=why, final_message="The Fit Score Review Panel has concluded."
+                )
+            elif decision is None or decision.terminate or decision.next_speaker not in allowed:
+                corrected = AgentOrchestrationOutput(terminate=False, reason=why, next_speaker=allowed[0])
+            else:
+                corrected = None
+            if corrected is not None:
+                logger.info(
+                    "Orchestrator picked %s; enforcing panel order -> %s",
+                    "terminate" if decision and decision.terminate else (decision and decision.next_speaker),
+                    corrected.next_speaker or "terminate",
+                )
+                decision = corrected
+                response = AgentResponse(
+                    messages=[Message("assistant", contents=[decision.model_dump_json()])],
+                    value=decision,
+                )
         if decision is not None:
             self._decisions.record(decision)
         return response
@@ -280,6 +373,7 @@ class _NamedOutputContext:
         self._name = name
         self._formatter = formatter
         self._prefix = prefix
+        self.last_text = ""
 
     def __getattr__(self, attr: str) -> Any:
         return getattr(self._ctx, attr)
@@ -290,6 +384,7 @@ class _NamedOutputContext:
 
     async def yield_output(self, output: Any) -> None:
         if isinstance(output, AgentResponse):
+            self.last_text = output.text or ""
             # prefix = the Orchestrator's note that selected this panelist (if any), so the
             # two blocks always appear together and in the right order.
             output = self._prefix + format_named_output(self._name, self._formatter(output.text))
@@ -331,6 +426,7 @@ class NamedOutputAgentExecutor(AgentExecutor):
         prefix = format_named_output(ORCHESTRATOR_ID, note) if note else ""
         named_ctx = _NamedOutputContext(ctx, self.id, self._output_formatter, prefix)
         await super()._run_agent_and_emit(named_ctx)  # type: ignore[arg-type]
+        self._decisions.record_turn(self.id, named_ctx.last_text)
 
 
 # --- InputValidator (function executor) ---------------------------------------------
