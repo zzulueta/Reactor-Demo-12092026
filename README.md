@@ -1,6 +1,6 @@
-# Multi-Agent Workflow (Responses Protocol)
+# Multi-Agent Workflows (Responses Protocol)
 
-An [Agent Framework](https://github.com/microsoft/agent-framework) workflow demonstrating **agent-to-agent handoffs**, hosted on Microsoft Foundry using the **Responses protocol**. Candidate Support Desk includes FrontDoor, Status, Scheduling, Coaching, and Feedback. Every agent can transfer control directly to any other agent, with shared conversation history.
+Three [Agent Framework](https://github.com/microsoft/agent-framework) workflow samples hosted on Microsoft Foundry using the **Responses protocol**: parallel resume/job analysis, a moderated fit-score review, and multi-turn candidate support. Candidate Support Desk includes FrontDoor, Status, Scheduling, Coaching, and Feedback. Every agent can transfer control directly to any other agent, with shared conversation history.
 
 > Use a model that supports local function calling. Handoffs invoke generated `handoff_to_<agent>` tools; announcing a transfer in text does not transfer control.
 
@@ -15,6 +15,30 @@ The [agent source folder](src/agent-framework-workflows-responses) contains thre
 | [candidate-support-desk.py](src/agent-framework-workflows-responses/candidate-support-desk.py) | Handoff orchestration | Multi-turn candidate support chat in which FrontDoor routes the user to Status, Scheduling, Coaching, or Feedback, and every agent can hand off to any other agent. Described in detail below. |
 
 > **To run a sample, rename it to `main.py`.** The [Dockerfile](src/agent-framework-workflows-responses/Dockerfile), the F5 debug configuration, and the commands below all start `main.py`. Only one sample can be `main.py` at a time. For example, rename `candidate-support-desk.py` to `main.py` before running, testing, or deploying the Candidate Support Desk. The offline tests in `tests/` also import `main`, so they work only while `candidate-support-desk.py` is named `main.py`.
+
+## Resume Job-Fit
+
+### How it works
+
+Submit a resume and job description together in one message, using `RESUME:` and `JOB DESCRIPTION:` labels. The Splitter checks that both are present; if either is missing, it asks for the combined format and stops before calling any model.
+
+Three agents then work in parallel: ResumeParser extracts the candidate's profile and evidence, JobDescriptionAgent extracts role requirements, and TransferableSkillsAgent finds evidence-backed partial matches where the resume uses different wording. MatchingAgent combines those results into a structured report with a score out of 100 (Required Skills 40, Experience 25, Certifications 15, Preferred Skills 10, and Domain Alignment 10), matched and missing skills, partial matches, and experience and certification alignment.
+
+The score controls whether a learning plan is generated. At 40 or higher, GapAnalyzer uses the Microsoft Learn MCP tool to find resources for high- and medium-priority gaps, then returns a detailed learning roadmap. Below 40, the workflow returns the fit report without making Learn calls or generating a roadmap. If no gaps are found, the roadmap confirms that rather than inventing new ones. The workflow scores evidence from the supplied resume and job description; it does not verify candidate claims.
+
+See [resume-job-fit.py](src/agent-framework-workflows-responses/resume-job-fit.py) for the workflow graph, scoring rubric, and roadmap instructions.
+
+## Fit Score Review Panel
+
+### How it works
+
+Like Resume Job-Fit, this sample requires a resume and job description in one message. Input validation happens before the panel starts; if either item is missing, the workflow asks for a resubmission without making model calls.
+
+The group chat starts with Matcher, which produces an initial fit score and concise evidence-based report. Skeptic challenges unsupported claims, inflated partial matches, and potential bias; Advocate identifies supported transferable skills and argues for missed credit. Matcher responds to each review with a revised score or an evidence-based explanation for no change. Both reviewers speak before HiringManager weighs the discussion and gives a final fit score; the manager does not make a hire/no-hire decision. The panel is moderated to alternate reviewers and has a 12-round limit.
+
+Each speaker's output is shown in a named block, along with the Orchestrator's stated reason for selecting the next speaker. The report is based only on evidence in the provided resume and job description; the panel does not verify candidate claims.
+
+See [fit-score-review-panel.py](src/agent-framework-workflows-responses/fit-score-review-panel.py) for the panel roles, speaking order, and input validation.
 
 ## Candidate Support Desk
 
