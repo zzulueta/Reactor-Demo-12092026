@@ -1,4 +1,4 @@
-"""CandidateSupportDesk: FrontDoor <-> Status/Scheduling/Coaching/Feedback.
+"""CandidateSupportDesk: all-to-all handoffs between five support agents.
 
 Run the Responses host by default, or run `python main.py --cli` for a terminal.
 Set FOUNDRY_PROJECT_ENDPOINT and AZURE_AI_MODEL_DEPLOYMENT_NAME and sign in to
@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import logging
 import os
+import re
 from collections.abc import AsyncGenerator, AsyncIterable, Mapping, Sequence
 from typing import Any
 
@@ -31,6 +32,7 @@ from agent_framework.orchestrations import (
     HandoffAgentExecutor,
     HandoffAgentUserRequest,
     HandoffConfiguration,
+    TerminationCondition,
 )
 from agent_framework_foundry_hosting import ResponsesHostServer
 from azure.identity import DefaultAzureCredential
@@ -41,6 +43,11 @@ WORKFLOW_NAME = "CandidateSupportDesk"
 FRONT_DOOR = "FrontDoor"
 SPECIALISTS = ("Status", "Scheduling", "Coaching", "Feedback")
 EXIT_COMMANDS = frozenset({"exit", "goodbye", "done"})
+MENU_REQUEST = re.compile(r"\b(menu|start over)\b", re.IGNORECASE)
+GREETING_WORDS = frozenset({
+    "hi", "hello", "hey", "hiya", "howdy", "greetings", "yo", "good", "morning",
+    "afternoon", "evening", "day", "there", "help", "please", "start", "thanks",
+})
 RESOLVED_MARKER = "[REQUEST_RESOLVED]"
 GOODBYE = "Goodbye! Candidate Support Desk is now closed."
 FRONT_DOOR_GREETING = """\
@@ -61,18 +68,43 @@ def format_named_output(name: str, body: str) -> str:
     return block
 
 
-COMMON_INSTRUCTIONS = """\
+SHARED_INSTRUCTIONS = """\
 You are part of CandidateSupportDesk and share the conversation with all agents.
 Do not print your name or a title banner; the workflow adds it automatically.
+"""
+
+ROUTES = {
+    "Status": "application stage and application progress (option 1)",
+    "Scheduling": "booking or moving interviews (option 2)",
+    "Coaching": "career advice, skill gaps, interview preparation, and learning paths (option 3)",
+    "Feedback": "interpreting a hiring outcome and next steps (option 4)",
+}
+
+
+def routing_list(exclude: str | None = None) -> str:
+    return "\n".join(
+        f"- handoff_to_{name}: {topic}." for name, topic in ROUTES.items() if name != exclude
+    )
+
+
+def specialist_instructions(name: str) -> str:
+    return f"""\
+You are the {name} specialist. Requests about {ROUTES[name]} are yours: answer them
+yourself. The user's latest message was routed to you, so do not send it back.
 Keep answers concise. Ask for missing details rather than inventing facts.
 This is a demonstration with no application database or calendar integration.
 Never claim to have looked up a record, booked/moved an interview, or retrieved
 private hiring feedback. Use user-provided information and explain limitations.
-"""
 
-SPECIALIST_INSTRUCTIONS = f"""\
-Keep control for follow-up questions within your specialty. For a new topic outside
-your specialty, call the handoff tool to FrontDoor, which routes the new topic.
+Keep control for follow-up questions within your specialty. Only when the user's
+latest message clearly changes to another specialist's topic, transfer it
+immediately using the matching handoff tool:
+{routing_list(exclude=name)}
+- handoff_to_FrontDoor: only when the user's latest message asks for the main
+  menu or to start over.
+Call the tool, rather than merely saying you will transfer the conversation.
+Do not require answers to your previous questions before transferring a new topic.
+If the topic is unclear, ask the user a clarifying question yourself.
 Do not hand back merely to summarize or close a resolved request.
 When you have fully answered the request with available information and no more
 clarification is needed, end your answer with {RESOLVED_MARKER} on its own line.
@@ -81,23 +113,13 @@ Do not use that marker while asking a question or requesting a handoff.
 
 ROLES = {
     FRONT_DOOR: (
-        "Starts the chat and hands off to the right candidate-support specialist.",
+        "Shows the main menu and routes the user to the right specialist.",
         f"""\
-On your FIRST turn, greet the person and show this menu:
-{FRONT_DOOR_GREETING}
-Do not hand off on that first turn. Wait for the person to choose an option or
-describe their request. Do not repeat the greeting on later turns or on handback.
-
-On subsequent turns, clarify ambiguous requests and hand off using the available tools:
-- Status: application stage and application progress.
-- Scheduling: booking or moving interviews.
-- Coaching: skill gaps, interview preparation, and learning paths.
-- Feedback: interpreting a hiring outcome and next steps.
-Map choices 1, 2, 3, and 4 to Status, Scheduling, Coaching, and Feedback respectively.
-Use the appropriate handoff tool as soon as the topic is clear. You are not a
-central manager: do not supervise specialist turns or answer their tasks yourself.
-If a specialist hands back for a new topic, route it using the shared history.
-If there are multiple topics, start with the user's priority, or ask which is first.
+You are a router only. Never answer the user's request yourself; always call
+exactly one handoff tool for the user's latest request:
+{routing_list()}
+If the request is ambiguous or covers several topics, choose the closest
+specialist; specialists clarify details and can transfer to each other.
 """,
     ),
     "Status": (
@@ -169,6 +191,86 @@ class _NamedOutputContext:
 
 
 class NamedHandoffAgentExecutor(HandoffAgentExecutor):
+    def __init__(
+        self,
+        agent: Agent,
+        handoffs: Sequence[HandoffConfiguration],
+        *,
+        is_start_agent: bool = False,
+        termination_condition: TerminationCondition | None = None,
+    ) -> None:
+        super().__init__(
+            agent, handoffs,
+            is_start_agent=is_start_agent,
+            termination_condition=termination_condition,
+        )
+        self._ensure_trailing_user_turn = True
+        # Handoff tool results that must accompany the next model call (see _run_agent).
+        self._pending_tool_results: list[Message] = []
+
+    def _build_invocation_messages(self) -> list[Message]:
+        return [*self._pending_tool_results, *super()._build_invocation_messages()]
+
+    async def _run_agent(
+        self, ctx: WorkflowContext[Any, Any], *, messages: list[Message] | None = None
+    ) -> AgentResponse | None:
+        if self.id == FRONT_DOOR and self._should_show_menu():
+            # The base executor clears the cache after this run. Keep the result of an
+            # earlier handoff call; the model rejects a function call without its output.
+            self._pending_tool_results.extend(
+                message for message in self._cache
+                if any(content.type == "function_result" for content in message.contents)
+            )
+            # Deterministic menu: no model call, so FrontDoor's model turns always route.
+            response = AgentResponse(messages=[
+                Message(role="assistant", contents=[FRONT_DOOR_GREETING], author_name=FRONT_DOOR)
+            ])
+            await ctx.yield_output(response)
+            return response
+        # A specialist handed control again without a new user message was bounced back
+        # by another agent; it must answer, so agents cannot hand off to each other forever.
+        bounced = self.id in SPECIALISTS and not any(message.role == "user" for message in self._cache)
+        options = self._agent.default_options
+        previous_tool_choice = options.get("tool_choice")
+        if bounced:
+            logger.warning("%s was handed back without a new user message; answering directly.", self.id)
+            options["tool_choice"] = "none"
+        try:
+            # HandoffAgentExecutor bypasses AgentExecutor's invocation-message helper.
+            response = await super()._run_agent(
+                ctx, messages=messages if messages is not None else self._build_invocation_messages()
+            )
+        finally:
+            options["tool_choice"] = previous_tool_choice
+        self._pending_tool_results.clear()
+        if response is not None and not response.text.strip() and not any(
+            content.type == "function_call"
+            for message in response.messages for content in message.contents
+        ):
+            logger.error("Agent %s returned neither text nor a tool call.", self.id)
+            raise RuntimeError(f"Agent {self.id} returned neither text nor a tool call.")
+        return response
+
+    def _should_show_menu(self) -> bool:
+        """Show the menu for greetings and menu requests; route everything else."""
+        latest_user = next(
+            (message for message in reversed(self._full_conversation) if message.role == "user"), None
+        )
+        text = latest_user.text if latest_user is not None else ""
+        words = re.findall(r"[a-z']+", text.casefold())
+        return bool(MENU_REQUEST.search(text)) or all(word in GREETING_WORDS for word in words)
+
+    async def on_checkpoint_save(self) -> dict[str, Any]:
+        state = await super().on_checkpoint_save()
+        state["pending_tool_results"] = [message.to_dict() for message in self._pending_tool_results]
+        return state
+
+    async def on_checkpoint_restore(self, state: dict[str, Any]) -> None:
+        await super().on_checkpoint_restore(state)
+        self._pending_tool_results = [
+            Message.from_dict(message) for message in state.get("pending_tool_results", [])
+        ]
+
     async def _run_agent_and_emit(self, ctx: WorkflowContext[Any, Any]) -> None:
         if self._cache and self._cache[-1].role == "user" and is_exit_command(self._cache[-1].text):
             await ctx.yield_output(format_named_output(WORKFLOW_NAME, GOODBYE))
@@ -183,9 +285,11 @@ def build_workflow(client: FoundryChatClient) -> Workflow:
             client=client,
             name=name,
             description=description,
-            instructions=COMMON_INSTRUCTIONS + instructions
-            + ("\n\n" + SPECIALIST_INSTRUCTIONS if name in SPECIALISTS else ""),
+            instructions=SHARED_INSTRUCTIONS + instructions
+            + ("\n\n" + specialist_instructions(name) if name in SPECIALISTS else ""),
             require_per_service_call_history_persistence=True,
+            # FrontDoor is a pure router: every model turn must select a specialist.
+            default_options={"tool_choice": "required"} if name == FRONT_DOOR else None,
         )
         for name, (description, instructions) in ROLES.items()
     }
@@ -194,7 +298,7 @@ def build_workflow(client: FoundryChatClient) -> Workflow:
             agent,
             handoffs=[
                 HandoffConfiguration(target=agents[target], description=ROLES[target][0])
-                for target in (SPECIALISTS if name == FRONT_DOOR else (FRONT_DOOR,))
+                for target in agents if target != name
             ],
             is_start_agent=name == FRONT_DOOR,
             termination_condition=should_terminate,
@@ -206,7 +310,7 @@ def build_workflow(client: FoundryChatClient) -> Workflow:
         start_executor=participants[FRONT_DOOR],
         output_from=list(participants.values()),
     )
-    # All-to-all edges synchronize history; handoff tools restrict actual control.
+    # All-to-all edges synchronize history and deliver the selected handoff.
     for name, participant in participants.items():
         builder.add_fan_out_edges(
             participant, [other for target, other in participants.items() if target != name]

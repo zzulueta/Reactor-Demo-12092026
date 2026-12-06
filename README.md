@@ -1,12 +1,18 @@
 # Multi-Agent Workflow (Responses Protocol)
 
-An [Agent Framework](https://github.com/microsoft/agent-framework) workflow demonstrating **multi-agent chaining**, hosted on Microsoft Foundry using the **Responses protocol**. It shows how to use the Agent Framework's `WorkflowBuilder` to compose a pipeline of specialized agents — a slogan writer, a legal reviewer, and a formatter — that process a request sequentially. Each agent receives only the output of the previous agent, and only the final formatted result is returned to the caller.
+An [Agent Framework](https://github.com/microsoft/agent-framework) workflow demonstrating **agent-to-agent handoffs**, hosted on Microsoft Foundry using the **Responses protocol**. Candidate Support Desk includes FrontDoor, Status, Scheduling, Coaching, and Feedback. Every agent can transfer control directly to any other agent, with shared conversation history.
 
-> This sample requires a more advanced model because the model needs to continue the conversation from an assistant message. Not all models perform well in this scenario. Tested with OpenAI's model `gpt-5.4`.
+> Use a model that supports local function calling. Handoffs invoke generated `handoff_to_<agent>` tools; announcing a transfer in text does not transfer control.
 
 ## How it works
 
-The agent creates three specialized `Agent` instances sharing the same `FoundryChatClient`: a **writer** that generates slogans, a **legal reviewer** that ensures compliance, and a **formatter** that styles the output. Each agent is wrapped in an `AgentExecutor` with `context_mode="last_agent"` so it only sees the previous agent's output. The `WorkflowBuilder` wires them into a linear pipeline and limits the output to the formatter's result. The workflow is converted to a standard agent via `.as_agent()` and served via `ResponsesHostServer`. See [main.py](src/agent-framework-workflows-responses/main.py) for the implementation.
+Five `Agent` instances share a `FoundryChatClient`. Each named handoff executor registers tools for the other four agents. Mesh edges synchronize history and deliver handoffs; edges alone do not register handoff tools. FrontDoor is a pure router: it shows a fixed menu without calling the model when the user greets it (for example "Hi") or asks for the "menu" or to "start over"; any other message, including the first one, is routed straight to a specialist. Every FrontDoor model call uses `tool_choice="required"`, so it always hands off instead of answering itself. Specialists retain control for follow-up questions, but transfer a clear topic change immediately without requiring answers to earlier questions. To prevent ping-pong loops, a specialist that is handed back a request without a new user message must answer it itself (its model call runs with `tool_choice="none"`).
+
+The Responses adapter accepts ordinary chat replies to pending input requests. For providers that require a trailing user turn, the executor uses an invocation-only continuation message without adding it to shared history. Empty responses without tool calls raise an explicit error rather than silently waiting for another message. See [main.py](src/agent-framework-workflows-responses/main.py) and the [Microsoft Learn handoff guide](https://learn.microsoft.com/agent-framework/workflows/orchestrations/handoff?pivots=programming-language-python).
+
+To exercise topic changes, send an initial greeting, ask about application status, then say "I want to schedule an interview" and "I need career advice". Expect Status -> Scheduling -> Coaching, even if a previous specialist was waiting for details. The demo has no database or calendar integration. `Exit`, `Goodbye`, or `Done` ends the conversation; a fully resolved specialist request also ends the workflow.
+
+Run the offline regression tests from the agent source directory with `uv run --no-sync python -m unittest discover -s tests`.
 
 ## Option 1: Azure Developer CLI (`azd`)
 
@@ -58,7 +64,7 @@ The agent host will start on `http://localhost:8088`.
 In a separate terminal, from the project directory:
 
 ```bash
-azd ai agent invoke --local "Create a slogan for a new electric SUV that is affordable and fun to drive."
+azd ai agent invoke --local "Hello"
 ```
 
 ### Deploy to Foundry
@@ -74,7 +80,7 @@ For the full deployment guide, see [Deploy a hosted agent](https://learn.microso
 ### Invoke the deployed agent
 
 ```bash
-azd ai agent invoke "Create a slogan for a new electric SUV that is affordable and fun to drive."
+azd ai agent invoke "Hello"
 ```
 
 </details>
