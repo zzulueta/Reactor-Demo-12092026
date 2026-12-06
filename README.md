@@ -4,11 +4,25 @@ An [Agent Framework](https://github.com/microsoft/agent-framework) workflow demo
 
 > Use a model that supports local function calling. Handoffs invoke generated `handoff_to_<agent>` tools; announcing a transfer in text does not transfer control.
 
-## How it works
+## Sample files
+
+The [agent source folder](src/agent-framework-workflows-responses) contains three independent workflow samples. Each is hosted on Foundry with the Responses protocol.
+
+| File | Pattern | What it does |
+|------|---------|--------------|
+| [resume-job-fit.py](src/agent-framework-workflows-responses/resume-job-fit.py) | Sequential, fan-out/fan-in, and conditional edges | Takes a resume and a job description. A splitter sends them in parallel to ResumeParser, JobDescriptionAgent, and TransferableSkillsAgent. MatchingAgent combines their results into a structured fit report with a fit score. If the score meets the threshold, GapAnalyzer suggests learning resources using the Microsoft Learn MCP tool; otherwise the fit report is returned. |
+| [fit-score-review-panel.py](src/agent-framework-workflows-responses/fit-score-review-panel.py) | Group chat orchestration | Checks that the input contains both a resume and a job description, and asks the user to resubmit if not. An Orchestrator then runs a review panel in which Matcher, Skeptic, and Advocate debate the candidate's fit, and HiringManager gives the final decision. Each speaker's output is shown in a named `#####Name#####` block. |
+| [candidate-support-desk.py](src/agent-framework-workflows-responses/candidate-support-desk.py) | Handoff orchestration | Multi-turn candidate support chat in which FrontDoor routes the user to Status, Scheduling, Coaching, or Feedback, and every agent can hand off to any other agent. Described in detail below. |
+
+> **To run a sample, rename it to `main.py`.** The [Dockerfile](src/agent-framework-workflows-responses/Dockerfile), the F5 debug configuration, and the commands below all start `main.py`. Only one sample can be `main.py` at a time. For example, rename `candidate-support-desk.py` to `main.py` before running, testing, or deploying the Candidate Support Desk. The offline tests in `tests/` also import `main`, so they work only while `candidate-support-desk.py` is named `main.py`.
+
+## Candidate Support Desk
+
+### How it works
 
 Five `Agent` instances share a `FoundryChatClient`. Each named handoff executor registers tools for the other four agents. Mesh edges synchronize history and deliver handoffs; edges alone do not register handoff tools. FrontDoor is a pure router: it shows a fixed menu without calling the model when the user greets it (for example "Hi") or asks for the "menu" or to "start over"; any other message, including the first one, is routed straight to a specialist. Every FrontDoor model call uses `tool_choice="required"`, so it always hands off instead of answering itself. Specialists retain control for follow-up questions, but transfer a clear topic change immediately without requiring answers to earlier questions. To prevent ping-pong loops, a specialist that is handed back a request without a new user message must answer it itself (its model call runs with `tool_choice="none"`).
 
-The Responses adapter accepts ordinary chat replies to pending input requests. For providers that require a trailing user turn, the executor uses an invocation-only continuation message without adding it to shared history. Empty responses without tool calls raise an explicit error rather than silently waiting for another message. See [main.py](src/agent-framework-workflows-responses/main.py) and the [Microsoft Learn handoff guide](https://learn.microsoft.com/agent-framework/workflows/orchestrations/handoff?pivots=programming-language-python).
+The Responses adapter accepts ordinary chat replies to pending input requests. For providers that require a trailing user turn, the executor uses an invocation-only continuation message without adding it to shared history. Empty responses without tool calls raise an explicit error rather than silently waiting for another message. See [candidate-support-desk.py](src/agent-framework-workflows-responses/candidate-support-desk.py) and the [Microsoft Learn handoff guide](https://learn.microsoft.com/agent-framework/workflows/orchestrations/handoff?pivots=programming-language-python).
 
 To exercise topic changes, send an initial greeting, ask about application status, then say "I want to schedule an interview" and "I need career advice". Expect Status -> Scheduling -> Coaching, even if a previous specialist was waiting for details. The demo has no database or calendar integration. `Exit`, `Goodbye`, or `Done` ends the conversation; the next message starts a new one. Specialist answers never end the conversation, so the next message always reaches the active specialist, which can hand off.
 
