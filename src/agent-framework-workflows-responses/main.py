@@ -3,7 +3,7 @@
 Run the Responses host by default, or run `python main.py --cli` for a terminal.
 Set FOUNDRY_PROJECT_ENDPOINT and AZURE_AI_MODEL_DEPLOYMENT_NAME and sign in to
 Azure before running. The demo has no application database or calendar tools.
-Each specialist owns the conversation until it hands back or resolves the request.
+Each specialist owns the conversation until it hands off; Exit, Goodbye, or Done ends it.
 In the terminal, FrontDoor greets before input. In the hosted interface, send an
 initial message to receive the greeting, then reply with an option or request.
 """
@@ -13,7 +13,7 @@ import asyncio
 import logging
 import os
 import re
-from collections.abc import AsyncGenerator, AsyncIterable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterable, Callable, Mapping, Sequence
 from typing import Any
 
 from agent_framework import (
@@ -26,6 +26,7 @@ from agent_framework import (
     WorkflowBuilder,
     WorkflowContext,
     WorkflowEvent,
+    WorkflowRunState,
 )
 from agent_framework.foundry import FoundryChatClient
 from agent_framework.orchestrations import (
@@ -48,7 +49,6 @@ GREETING_WORDS = frozenset({
     "hi", "hello", "hey", "hiya", "howdy", "greetings", "yo", "good", "morning",
     "afternoon", "evening", "day", "there", "help", "please", "start", "thanks",
 })
-RESOLVED_MARKER = "[REQUEST_RESOLVED]"
 GOODBYE = "Goodbye! Candidate Support Desk is now closed."
 FRONT_DOOR_GREETING = """\
 Hi! Welcome to Candidate Support Desk. I can help with:
@@ -106,9 +106,6 @@ Call the tool, rather than merely saying you will transfer the conversation.
 Do not require answers to your previous questions before transferring a new topic.
 If the topic is unclear, ask the user a clarifying question yourself.
 Do not hand back merely to summarize or close a resolved request.
-When you have fully answered the request with available information and no more
-clarification is needed, end your answer with {RESOLVED_MARKER} on its own line.
-Do not use that marker while asking a question or requesting a handoff.
 """
 
 ROLES = {
@@ -154,16 +151,8 @@ def is_exit_command(text: str) -> bool:
 
 
 def should_terminate(conversation: list[Message]) -> bool:
-    if not conversation:
-        return False
-    latest = conversation[-1]
-    if latest.role == "user":
-        return is_exit_command(latest.text)
-    return (
-        latest.role == "assistant"
-        and latest.author_name in SPECIALISTS
-        and latest.text.rstrip().endswith(RESOLVED_MARKER)
-    )
+    # Only the user ends the chat; an answered request keeps waiting for the next message.
+    return bool(conversation) and conversation[-1].role == "user" and is_exit_command(conversation[-1].text)
 
 
 class _NamedOutputContext:
@@ -182,8 +171,6 @@ class _NamedOutputContext:
     async def yield_output(self, output: Any) -> None:
         if isinstance(output, AgentResponse):
             text = output.text.rstrip()
-            if self._name in SPECIALISTS and text.endswith(RESOLVED_MARKER):
-                text = text.removesuffix(RESOLVED_MARKER).rstrip()
             if not text.strip():
                 return
             output = format_named_output(self._name, text)
@@ -321,6 +308,39 @@ def build_workflow(client: FoundryChatClient) -> Workflow:
 class CandidateSupportDeskAgent(WorkflowAgent):
     """Accept ordinary chat replies for the framework's pending handoff requests."""
 
+    def __init__(
+        self, workflow: Workflow, *, workflow_factory: Callable[[], Workflow] | None = None, **kwargs: Any
+    ) -> None:
+        super().__init__(workflow, **kwargs)
+        self._workflow_factory = workflow_factory
+        self._workflow_has_run = False
+
+    def reset_workflow(self) -> None:
+        if self._workflow_factory is None:
+            raise RuntimeError("reset_workflow requires a workflow_factory")
+        self._workflow = self._workflow_factory()
+        self._workflow_has_run = False
+
+    async def _run_core(
+        self,
+        input_messages: Sequence[Message],
+        *args: Any,
+        **kwargs: Any,
+    ) -> AsyncIterable[WorkflowEvent]:
+        # A restored or finished conversation without a pending request has ended (Exit).
+        # Its agents would ignore new input, so start a new conversation with clean state.
+        if (
+            input_messages
+            and self._workflow_has_run
+            and self._workflow_factory is not None
+            and self._workflow.status != WorkflowRunState.IDLE_WITH_PENDING_REQUESTS
+        ):
+            logger.info("Previous conversation ended; starting a new one.")
+            self.reset_workflow()
+        self._workflow_has_run = True
+        async for event in super()._run_core(input_messages, *args, **kwargs):
+            yield event
+
     def _extract_function_responses(
         self,
         input_messages: Sequence[Message],
@@ -376,7 +396,9 @@ class CandidateSupportDeskServer(ResponsesHostServer):
     def __init__(self, client: FoundryChatClient) -> None:
         self._client = client
         self._workflow_lock = asyncio.Lock()
-        super().__init__(CandidateSupportDeskAgent(build_workflow(client), name=WORKFLOW_NAME))
+        super().__init__(CandidateSupportDeskAgent(
+            build_workflow(client), workflow_factory=lambda: build_workflow(client), name=WORKFLOW_NAME
+        ))
 
     async def _handle_inner_workflow(self, *args: Any, **kwargs: Any) -> AsyncGenerator[Any, None]:
         # WorkflowAgent holds mutable workflow state, so concurrent requests must
@@ -384,7 +406,7 @@ class CandidateSupportDeskServer(ResponsesHostServer):
         async with self._workflow_lock:
             if not isinstance(self._agent, CandidateSupportDeskAgent):
                 raise TypeError("CandidateSupportDeskServer requires a CandidateSupportDeskAgent")
-            self._agent._workflow = build_workflow(self._client)
+            self._agent.reset_workflow()
             async for event in super()._handle_inner_workflow(*args, **kwargs):
                 yield event
 

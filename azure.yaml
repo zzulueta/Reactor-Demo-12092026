@@ -17,7 +17,7 @@ services:
         sku:
           name: GlobalStandard
           capacity: 10
-  fit-score-review-panel:
+  candidate-support-desk:
     host: azure.ai.agent
     metadata:
       tags:

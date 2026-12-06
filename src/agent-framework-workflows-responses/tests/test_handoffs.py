@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from agent_framework import AgentResponse, ChatResponse, Content, Message
+from agent_framework import AgentResponse, ChatResponse, Content, InMemoryCheckpointStorage, Message
 from agent_framework.foundry import FoundryChatClient
 from agent_framework.orchestrations import HandoffAgentExecutor
 from azure.ai.projects.aio import AIProjectClient
@@ -47,6 +47,7 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
         # Like the Responses API, each agent's earlier calls stay on the service; the
         # next request from that agent must supply outputs for its open function calls.
         open_calls: dict[str, set[str]] = {}
+        self.open_calls = open_calls
 
         async def get_response(messages, *, options, **kwargs):
             response = responses.pop(0)
@@ -204,6 +205,42 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Welcome to Candidate Support Desk", menu.text)
         scheduling = await self.run_turn(agent, "I want to schedule an interview")
         self.assertIn("#####Scheduling#####", scheduling.text)
+        self.assertFalse(responses)
+
+    async def test_hosted_conversation_continues_and_restarts_after_exit(self):
+        responses = [
+            handoff_response(FRONT_DOOR, "Status"),
+            text_response("Status", "Your interview is at the final stage."),
+            handoff_response("Status", "Scheduling"),
+            text_response("Scheduling", "What dates work for you?"),
+            handoff_response(FRONT_DOOR, "Feedback", with_text=False),
+            text_response("Feedback", "Please share the feedback you received."),
+        ]
+        client = self.make_client(responses)
+        storage = InMemoryCheckpointStorage()
+        agent = CandidateSupportDeskAgent(
+            build_workflow(client), workflow_factory=lambda: build_workflow(client), name=WORKFLOW_NAME
+        )
+
+        async def hosted_turn(text: str) -> AgentResponse:
+            # Mirror the Responses host: rebuild, restore the latest checkpoint, then send input.
+            agent.reset_workflow()
+            latest = await storage.get_latest(workflow_name=WORKFLOW_NAME)
+            if latest is not None:
+                async for _ in agent.run(
+                    stream=True, checkpoint_id=latest.checkpoint_id, checkpoint_storage=storage
+                ):
+                    pass
+            updates = [update async for update in agent.run(text, stream=True, checkpoint_storage=storage)]
+            return AgentResponse.from_updates(updates)
+
+        self.assertIn("#####Status#####", (await hosted_turn("What is my interview status?")).text)
+        self.assertIn("#####Scheduling#####", (await hosted_turn("I want to book an interview")).text)
+        self.assertIn("Goodbye", (await hosted_turn("Exit")).text)
+        # A new conversation starts with new agent sessions on the service.
+        self.open_calls.clear()
+        feedback = await hosted_turn("I want to understand my feedback")
+        self.assertIn("#####Feedback#####", feedback.text)
         self.assertFalse(responses)
 
 

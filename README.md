@@ -10,7 +10,7 @@ Five `Agent` instances share a `FoundryChatClient`. Each named handoff executor 
 
 The Responses adapter accepts ordinary chat replies to pending input requests. For providers that require a trailing user turn, the executor uses an invocation-only continuation message without adding it to shared history. Empty responses without tool calls raise an explicit error rather than silently waiting for another message. See [main.py](src/agent-framework-workflows-responses/main.py) and the [Microsoft Learn handoff guide](https://learn.microsoft.com/agent-framework/workflows/orchestrations/handoff?pivots=programming-language-python).
 
-To exercise topic changes, send an initial greeting, ask about application status, then say "I want to schedule an interview" and "I need career advice". Expect Status -> Scheduling -> Coaching, even if a previous specialist was waiting for details. The demo has no database or calendar integration. `Exit`, `Goodbye`, or `Done` ends the conversation; a fully resolved specialist request also ends the workflow.
+To exercise topic changes, send an initial greeting, ask about application status, then say "I want to schedule an interview" and "I need career advice". Expect Status -> Scheduling -> Coaching, even if a previous specialist was waiting for details. The demo has no database or calendar integration. `Exit`, `Goodbye`, or `Done` ends the conversation; the next message starts a new one. Specialist answers never end the conversation, so the next message always reaches the active specialist, which can hand off.
 
 Run the offline regression tests from the agent source directory with `uv run --no-sync python -m unittest discover -s tests`.
 
